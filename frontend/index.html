@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Student Habit Tracker</title>
+    <link rel="stylesheet" href="style.css">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+    <div id="app">
+        <!-- Экран загрузки -->
+        <div class="loading-screen" id="loadingScreen">
+            <div class="spinner"></div>
+            <p>Загрузка приложения...</p>
+        </div>
+
+        <!-- Экран авторизации -->
+        <div class="auth-container" id="authContainer">
+            <div class="auth-card">
+                <div class="auth-header">
+                    <i class="fas fa-graduation-cap"></i>
+                    <h1>Student Habit Tracker</h1>
+                    <p>Твой цифровой дневник привычек</p>
+                </div>
+                
+                <div class="auth-tabs">
+                    <button class="auth-tab active" id="loginTab">Вход</button>
+                    <button class="auth-tab" id="registerTab">Регистрация</button>
+                </div>
+
+                <!-- Форма входа -->
+                <form id="loginForm" class="auth-form active">
+                    <div class="input-group">
+                        <i class="fas fa-envelope"></i>
+                        <input type="email" id="loginEmail" placeholder="Email" required>
+                    </div>
+                    <div class="input-group">
+                        <i class="fas fa-lock"></i>
+                        <input type="password" id="loginPassword" placeholder="Пароль" required>
+                    </div>
+                    <button type="submit" class="auth-btn">Войти</button>
+                </form>
+
+                <!-- Форма регистрации -->
+                <form id="registerForm" class="auth-form">
+                    <div class="input-group">
+                        <i class="fas fa-user"></i>
+                        <input type="text" id="registerName" placeholder="Имя пользователя" required>
+                    </div>
+                    <div class="input-group">
+                        <i class="fas fa-envelope"></i>
+                        <input type="email" id="registerEmail" placeholder="Email" required>
+                    </div>
+                    <div class="input-group">
+                        <i class="fas fa-lock"></i>
+                        <input type="password" id="registerPassword" placeholder="Пароль" required minlength="6">
+                    </div>
+                    <div class="input-group">
+                        <i class="fas fa-lock"></i>
+                        <input type="password" id="registerConfirmPassword" placeholder="Подтвердите пароль" required>
+                    </div>
+                    <button type="submit" class="auth-btn">Зарегистрироваться</button>
+                </form>
+            </div>
+        </div>
+
+        <!-- Основное приложение (видно после входа) -->
+        <div class="main-app" id="mainApp">
+            <!-- Боковое меню -->
+            <div class="sidebar" id="sidebar">
+                <div class="sidebar-header">
+                    <i class="fas fa-graduation-cap"></i>
+                    <h2>StudentTrack</h2>
+                </div>
+                
+                <div class="user-profile-mini" id="userProfileMini">
+                    <img src="" alt="avatar" id="sidebarAvatar">
+                    <div>
+                        <h3 id="sidebarName">Загрузка...</h3>
+                        <p id="sidebarPoints">0 баллов</p>
+                    </div>
+                </div>
+
+                <nav class="sidebar-nav">
+                    <button class="nav-btn active" data-page="habits">
+                        <i class="fas fa-check-circle"></i>
+                        <span>Привычки</span>
+                    </button>
+                    <button class="nav-btn" data-page="achievements">
+                        <i class="fas fa-trophy"></i>
+                        <span>Достижения</span>
+                    </button>
+                    <button class="nav-btn" data-page="profile">
+                        <i class="fas fa-user"></i>
+                        <span>Профиль</span>
+                    </button>
+                    <button class="nav-btn" data-page="settings">
+                        <i class="fas fa-cog"></i>
+                        <span>Настройки</span>
+                    </button>
+                </nav>
+
+                <button class="logout-btn" id="logoutBtn">
+                    <i class="fas fa-sign-out-alt"></i>
+                    <span>Выйти</span>
+                </button>
+            </div>
+
+            <!-- Основной контент -->
+            <div class="main-content">
+                <!-- Шапка с цитатой -->
+                <div class="quote-header" id="quoteHeader">
+                    <i class="fas fa-quote-left"></i>
+                    <p id="quoteText">Загрузка цитаты...</p>
+                    <span id="quoteAuthor"></span>
+                </div>
+
+                <!-- Страница привычек -->
+                <div class="page active-page" id="habitsPage">
+                    <div class="page-header">
+                        <h1>Мои привычки</h1>
+                        <button class="add-habit-btn" id="showAddHabitBtn">
+                            <i class="fas fa-plus"></i>
+                            Добавить привычку
+                        </button>
+                    </div>
+
+                    <!-- Форма добавления привычки (скрыта) -->
+                    <div class="add-habit-form hidden" id="addHabitForm">
+                        <h3>Новая привычка</h3>
+                        <div class="input-group">
+                            <i class="fas fa-tag"></i>
+                            <input type="text" id="habitName" placeholder="Название привычки" required>
+                        </div>
+                        <div class="input-group">
+                            <i class="fas fa-star"></i>
+                            <input type="number" id="habitPoints" placeholder="Баллы" min="1" max="100" value="10">
+                        </div>
+                        <div class="form-actions">
+                            <button class="btn-primary" id="saveHabitBtn">Сохранить</button>
+                            <button class="btn-secondary" id="cancelAddHabit">Отмена</button>
+                        </div>
+                    </div>
+
+                    <!-- Список привычек -->
+                    <div class="habits-grid" id="habitsContainer">
+                        <!-- Здесь будут динамически добавляться привычки -->
+                    </div>
+                </div>
+
+                <!-- Страница достижений -->
+                <div class="page" id="achievementsPage">
+                    <h1>Мои достижения</h1>
+                    <div class="achievements-grid" id="achievementsContainer">
+                        <!-- Ачивки будут здесь -->
+                    </div>
+                </div>
+
+                <!-- Страница профиля -->
+                <div class="page" id="profilePage">
+                    <h1>Профиль</h1>
+                    <div class="profile-card">
+                        <div class="profile-avatar">
+                            <img src="" alt="avatar" id="profileAvatarImg">
+                            <label for="avatarUpload" class="avatar-upload">
+                                <i class="fas fa-camera"></i>
+                                <input type="file" id="avatarUpload" accept="image/*" hidden>
+                            </label>
+                        </div>
+                        <h2 id="profileUsername">Загрузка...</h2>
+                        <p id="profileEmail"></p>
+                        <p id="profileBio" class="profile-bio"></p>
+                        
+                        <div class="profile-stats">
+                            <div class="stat">
+                                <span class="stat-value" id="profileTotalPoints">0</span>
+                                <span class="stat-label">Баллов</span>
+                            </div>
+                            <div class="stat">
+                                <span class="stat-value" id="profileHabitsCount">0</span>
+                                <span class="stat-label">Привычек</span>
+                            </div>
+                            <div class="stat">
+                                <span class="stat-value" id="profileAchievementsCount">0</span>
+                                <span class="stat-label">Ачивок</span>
+                            </div>
+                        </div>
+
+                        <div class="profile-edit">
+                            <h3>Редактировать профиль</h3>
+                            <div class="input-group">
+                                <i class="fas fa-pencil"></i>
+                                <input type="text" id="editBio" placeholder="О себе">
+                            </div>
+                            <button class="btn-primary" id="saveProfileBtn">Сохранить изменения</button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Страница настроек -->
+                <div class="page" id="settingsPage">
+                    <h1>Настройки</h1>
+                    <div class="settings-card">
+                        <div class="settings-item">
+                            <span><i class="fas fa-moon"></i> Тёмная тема</span>
+                            <label class="switch">
+                                <input type="checkbox" id="themeToggle">
+                                <span class="slider"></span>
+                            </label>
+                        </div>
+                        <div class="settings-item">
+                            <span><i class="fas fa-bell"></i> Уведомления</span>
+                            <label class="switch">
+                                <input type="checkbox" id="notificationsToggle" checked>
+                                <span class="slider"></span>
+                            </label>
+                        </div>
+                        <div class="settings-item">
+                            <span><i class="fas fa-language"></i> Язык</span>
+                            <select id="languageSelect">
+                                <option value="ru">Русский</option>
+                                <option value="en">English</option>
+                            </select>
+                        </div>
+                        <div class="settings-item">
+                            <span><i class="fas fa-database"></i> Экспорт данных</span>
+                            <button class="btn-secondary" id="exportDataBtn">Скачать JSON</button>
+                        </div>
+                        <div class="settings-item">
+                            <span><i class="fas fa-trash"></i> Сбросить все данные</span>
+                            <button class="btn-danger" id="resetDataBtn">Сброс</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Уведомления -->
+        <div class="notification-container" id="notificationContainer"></div>
+    </div>
+
+    <script src="app.js"></script>
+</body>
+</html>
