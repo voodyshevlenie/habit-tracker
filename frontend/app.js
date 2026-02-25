@@ -1,5 +1,10 @@
-// Конфигурация API
-const API_URL = 'http://localhost:3000/api';
+// Автоматическое определение API_URL в зависимости от окружения
+const API_URL = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1'
+    ? 'http://localhost:3000/api'
+    : `https://${window.location.hostname}/api`;
+
+console.log('API_URL:', API_URL); // для отладки
+
 let currentUser = null;
 let authToken = localStorage.getItem('authToken');
 
@@ -377,11 +382,16 @@ async function loadUserData() {
 function updateProfileUI() {
     if (!currentUser) return;
     
+    // Базовый URL для загрузки файлов
+    const baseUrl = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1'
+        ? 'http://localhost:3000'
+        : `https://${window.location.hostname}`;
+    
     // Боковое меню
     document.getElementById('sidebarName').textContent = currentUser.username;
     document.getElementById('sidebarPoints').textContent = `${currentUser.total_points || 0} баллов`;
-    document.getElementById('sidebarAvatar').src = currentUser.avatar 
-        ? `http://localhost:3000/uploads/${currentUser.avatar}`
+    document.getElementById('sidebarAvatar').src = currentUser.avatar && currentUser.avatar !== 'default-avatar.png'
+        ? `${baseUrl}/uploads/${currentUser.avatar}`
         : 'https://via.placeholder.com/50';
     
     // Страница профиля
@@ -390,8 +400,8 @@ function updateProfileUI() {
     document.getElementById('profileBio').textContent = currentUser.bio || 'Пока ничего не рассказал о себе';
     document.getElementById('profileTotalPoints').textContent = currentUser.total_points || 0;
     document.getElementById('profileHabitsCount').textContent = habits.length;
-    document.getElementById('profileAvatarImg').src = currentUser.avatar
-        ? `http://localhost:3000/uploads/${currentUser.avatar}`
+    document.getElementById('profileAvatarImg').src = currentUser.avatar && currentUser.avatar !== 'default-avatar.png'
+        ? `${baseUrl}/uploads/${currentUser.avatar}`
         : 'https://via.placeholder.com/150';
     
     // Количество ачивок
