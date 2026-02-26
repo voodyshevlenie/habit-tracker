@@ -3,10 +3,11 @@ const API_URL = window.location.hostname === 'localhost' || window.location.host
     ? 'http://localhost:3000/api'
     : `https://${window.location.hostname}/api`;
 
-console.log('API_URL:', API_URL); // для отладки
+console.log('API_URL:', API_URL);
 
 let currentUser = null;
 let authToken = localStorage.getItem('authToken');
+let chatHistory = [];
 
 // DOM элементы
 const loadingScreen = document.getElementById('loadingScreen');
@@ -34,6 +35,7 @@ async function initApp() {
                 applyUserTheme();
                 showMainApp();
                 loadQuote();
+                loadChatHistory(); // Загружаем историю чата
             } else {
                 localStorage.removeItem('authToken');
                 showAuth();
@@ -178,6 +180,10 @@ function showPage(pageId) {
     if (pageId === 'habits') loadHabits();
     if (pageId === 'achievements') loadAchievements();
     if (pageId === 'profile') updateProfileUI();
+    if (pageId === 'chat') {
+        loadChatHistory();
+        scrollToBottom();
+    }
 }
 
 // ========== ЦИТАТЫ ==========
@@ -466,6 +472,227 @@ document.getElementById('saveProfileBtn').addEventListener('click', async () => 
     }
 });
 
+// ========== 🔥 GIGACHAT ЧАТ ==========
+
+// Загрузить историю чата
+async function loadChatHistory() {
+    try {
+        const response = await fetch(`${API_URL}/chat/history`, {
+            headers: { 'Authorization': `Bearer ${authToken}` }
+        });
+        
+        if (response.ok) {
+            chatHistory = await response.json();
+            renderChatMessages();
+        }
+    } catch (error) {
+        console.error('Load chat history error:', error);
+    }
+}
+
+// Отрендерить сообщения чата
+function renderChatMessages() {
+    const container = document.getElementById('chatMessages');
+    
+    if (!container) return;
+    
+    if (chatHistory.length === 0) {
+        container.innerHTML = `
+            <div class="message assistant">
+                <div class="message-avatar">
+                    <i class="fas fa-robot"></i>
+                </div>
+                <div class="message-content">
+                    <p>Привет! Я твой персональный ИИ-наставник. Могу помочь с планированием, дать совет по привычкам или просто поддержать. Что тебя интересует?</p>
+                    <span class="message-time">только что</span>
+                </div>
+            </div>
+        `;
+        return;
+    }
+    
+    container.innerHTML = chatHistory.map(msg => {
+        const isUser = msg.role === 'user';
+        const time = new Date(msg.created_at).toLocaleTimeString('ru-RU', {
+            hour: '2-digit',
+            minute: '2-digit'
+        });
+        
+        return `
+            <div class="message ${isUser ? 'user' : 'assistant'}">
+                <div class="message-avatar">
+                    ${isUser ? '<i class="fas fa-user"></i>' : '<i class="fas fa-robot"></i>'}
+                </div>
+                <div class="message-content">
+                    <p>${msg.message.replace(/\n/g, '<br>')}</p>
+                    <span class="message-time">${time}</span>
+                </div>
+            </div>
+        `;
+    }).join('');
+    
+    scrollToBottom();
+}
+
+// Отправить сообщение в чат
+async function sendChatMessage() {
+    const input = document.getElementById('chatInput');
+    const message = input.value.trim();
+    
+    if (!message) return;
+    
+    // Очищаем input
+    input.value = '';
+    autoResize(input);
+    
+    // Добавляем сообщение пользователя в UI сразу (optimistic update)
+    const tempMessage = {
+        role: 'user',
+        message: message,
+        created_at: new Date().toISOString()
+    };
+    chatHistory.push(tempMessage);
+    renderChatMessages();
+    
+    // Показываем индикатор печати
+    showTypingIndicator();
+    
+    try {
+        const response = await fetch(`${API_URL}/chat`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'Authorization': `Bearer ${authToken}`
+            },
+            body: JSON.stringify({ message })
+        });
+        
+        // Убираем индикатор печати
+        hideTypingIndicator();
+        
+        const data = await response.json();
+        
+        if (response.ok) {
+            // Добавляем ответ ассистента
+            const assistantMessage = {
+                role: 'assistant',
+                message: data.reply,
+                created_at: data.timestamp || new Date().toISOString()
+            };
+            chatHistory.push(assistantMessage);
+            renderChatMessages();
+        } else {
+            showNotification(data.error || 'Ошибка при отправке', 'error');
+            
+            // Добавляем сообщение об ошибке
+            const errorMessage = {
+                role: 'assistant',
+                message: '😔 Извини, произошла ошибка. Попробуй еще раз через минуту.',
+                created_at: new Date().toISOString()
+            };
+            chatHistory.push(errorMessage);
+            renderChatMessages();
+        }
+    } catch (error) {
+        hideTypingIndicator();
+        showNotification('Ошибка соединения', 'error');
+        
+        // Добавляем сообщение об ошибке
+        const errorMessage = {
+            role: 'assistant',
+            message: '😔 Потеряно соединение с сервером. Проверь интернет.',
+            created_at: new Date().toISOString()
+        };
+        chatHistory.push(errorMessage);
+        renderChatMessages();
+    }
+}
+
+// Показать индикатор печати
+function showTypingIndicator() {
+    const container = document.getElementById('chatMessages');
+    if (!container) return;
+    
+    const indicator = document.createElement('div');
+    indicator.id = 'typingIndicator';
+    indicator.className = 'message assistant typing';
+    indicator.innerHTML = `
+        <div class="message-avatar">
+            <i class="fas fa-robot"></i>
+        </div>
+        <div class="message-content">
+            <div class="typing-dots">
+                <span></span>
+                <span></span>
+                <span></span>
+            </div>
+        </div>
+    `;
+    
+    container.appendChild(indicator);
+    scrollToBottom();
+}
+
+// Скрыть индикатор печати
+function hideTypingIndicator() {
+    const indicator = document.getElementById('typingIndicator');
+    if (indicator) indicator.remove();
+}
+
+// Авто-изменение размера textarea
+function autoResize(textarea) {
+    textarea.style.height = 'auto';
+    textarea.style.height = (textarea.scrollHeight) + 'px';
+}
+
+// Прокрутка вниз
+function scrollToBottom() {
+    const container = document.getElementById('chatMessages');
+    if (container) {
+        container.scrollTop = container.scrollHeight;
+    }
+}
+
+// Очистить историю чата
+async function clearChatHistory() {
+    if (!confirm('Очистить всю историю переписки?')) return;
+    
+    try {
+        const response = await fetch(`${API_URL}/chat/history`, {
+            method: 'DELETE',
+            headers: { 'Authorization': `Bearer ${authToken}` }
+        });
+        
+        if (response.ok) {
+            chatHistory = [];
+            renderChatMessages();
+            showNotification('История чата очищена', 'success');
+        }
+    } catch (error) {
+        showNotification('Ошибка при очистке', 'error');
+    }
+}
+
+// Обработчики для чата
+document.getElementById('sendChatBtn')?.addEventListener('click', sendChatMessage);
+
+document.getElementById('chatInput')?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.shiftKey) {
+        e.preventDefault();
+        sendChatMessage();
+    }
+});
+
+// Кнопки-подсказки
+document.querySelectorAll('.suggestion-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+        const suggestion = btn.dataset.suggestion;
+        document.getElementById('chatInput').value = suggestion;
+        autoResize(document.getElementById('chatInput'));
+        sendChatMessage();
+    });
+});
+
 // ========== НАСТРОЙКИ ==========
 // Переключатель темы
 document.getElementById('themeToggle').addEventListener('change', async (e) => {
@@ -498,6 +725,7 @@ document.getElementById('exportDataBtn').addEventListener('click', () => {
     const data = {
         user: currentUser,
         habits: habits,
+        chatHistory: chatHistory,
         exportDate: new Date().toISOString()
     };
     
@@ -545,3 +773,5 @@ function showNotification(message, type = 'info') {
 // Делаем функции глобальными для onclick
 window.completeHabit = completeHabit;
 window.deleteHabit = deleteHabit;
+window.autoResize = autoResize;
+window.clearChatHistory = clearChatHistory;

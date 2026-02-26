@@ -7,10 +7,64 @@ const multer = require('multer');
 const path = require('path');
 const fs = require('fs');
 const rateLimit = require('express-rate-limit');
+const dotenv = require('dotenv');
+const fetch = require('node-fetch');
+const https = require('https');
+
+// Загружаем переменные окружения из .env файла
+dotenv.config();
 
 const app = express();
-const PORT = process.env.PORT || 3000; // Render даст свой порт
+const PORT = process.env.PORT || 3000;
 const JWT_SECRET = process.env.JWT_SECRET || 'your-secret-key-change-in-production';
+
+// Конфигурация GigaChat
+const GIGACHAT_CLIENT_ID = process.env.GIGACHAT_CLIENT_ID;
+const GIGACHAT_CLIENT_SECRET = process.env.GIGACHAT_CLIENT_SECRET;
+const GIGACHAT_AUTH_URL = 'https://ngw.devices.sberbank.ru:9443/api/v2/oauth';
+const GIGACHAT_API_URL = 'https://gigachat.devices.sberbank.ru/api/v1/chat/completions';
+
+// Переменная для хранения токена GigaChat
+let gigachatToken = null;
+let tokenExpiresAt = null;
+
+// Функция для получения токена GigaChat
+async function getGigaChatToken() {
+    // Если токен еще действителен, возвращаем его
+    if (gigachatToken && tokenExpiresAt && tokenExpiresAt > Date.now()) {
+        return gigachatToken;
+    }
+
+    try {
+        const authString = Buffer.from(`${GIGACHAT_CLIENT_ID}:${GIGACHAT_CLIENT_SECRET}`).toString('base64');
+        
+        const response = await fetch(GIGACHAT_AUTH_URL, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/x-www-form-urlencoded',
+                'Accept': 'application/json',
+                'Authorization': `Basic ${authString}`,
+                'RqUID': '6f0b9d1f-9b6b-4b8b-8b0b-8b0b8b0b8b0b'
+            },
+            body: 'scope=GIGACHAT_API_PERS',
+            agent: new https.Agent({ rejectUnauthorized: false }) // Отключаем проверку SSL для разработки
+        });
+
+        if (!response.ok) {
+            throw new Error(`HTTP error! status: ${response.status}`);
+        }
+
+        const data = await response.json();
+        gigachatToken = data.access_token;
+        tokenExpiresAt = Date.now() + (data.expires_in * 1000);
+        
+        console.log('✅ GigaChat token obtained successfully');
+        return gigachatToken;
+    } catch (error) {
+        console.error('❌ Error getting GigaChat token:', error.message);
+        return null;
+    }
+}
 
 // Middleware
 app.use(cors());
@@ -18,7 +72,7 @@ app.use(express.json());
 app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
 app.use('/frontend', express.static(path.join(__dirname, '../frontend')));
 
-// 👇 ВАЖНО: обрабатываем корневой маршрут
+// Редирект с корневого маршрута
 app.get('/', (req, res) => {
     res.redirect('/frontend/index.html');
 });
@@ -45,13 +99,12 @@ const upload = multer({ storage });
 
 // Инициализация базы данных
 const db = new sqlite3.Database(path.join(__dirname, 'database.sqlite'), (err) => {
-    if (err) console.error('DB connection error:', err);
-    else console.log('Connected to SQLite database');
+    if (err) console.error('❌ DB connection error:', err);
+    else console.log('✅ Connected to SQLite database');
 });
 
 // Создание таблиц
 db.serialize(() => {
-    // Пользователи
     db.run(`CREATE TABLE IF NOT EXISTS users (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         username TEXT UNIQUE NOT NULL,
@@ -64,7 +117,6 @@ db.serialize(() => {
         created_at DATETIME DEFAULT CURRENT_TIMESTAMP
     )`);
 
-    // Привычки
     db.run(`CREATE TABLE IF NOT EXISTS habits (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         user_id INTEGER NOT NULL,
@@ -76,7 +128,6 @@ db.serialize(() => {
         FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
     )`);
 
-    // История выполнения привычек
     db.run(`CREATE TABLE IF NOT EXISTS habit_logs (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         habit_id INTEGER NOT NULL,
@@ -87,7 +138,6 @@ db.serialize(() => {
         FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
     )`);
 
-    // Ачивки (достижения)
     db.run(`CREATE TABLE IF NOT EXISTS achievements (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         name TEXT NOT NULL,
@@ -97,7 +147,6 @@ db.serialize(() => {
         created_at DATETIME DEFAULT CURRENT_TIMESTAMP
     )`);
 
-    // Полученные ачивки пользователей
     db.run(`CREATE TABLE IF NOT EXISTS user_achievements (
         user_id INTEGER NOT NULL,
         achievement_id INTEGER NOT NULL,
@@ -107,14 +156,22 @@ db.serialize(() => {
         PRIMARY KEY(user_id, achievement_id)
     )`);
 
-    // Цитаты для мотивации
     db.run(`CREATE TABLE IF NOT EXISTS quotes (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         text TEXT NOT NULL,
         author TEXT DEFAULT 'Unknown'
     )`);
 
-    // Добавляем стандартные ачивки, если их нет
+    db.run(`CREATE TABLE IF NOT EXISTS chat_history (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER NOT NULL,
+        role TEXT NOT NULL,
+        message TEXT NOT NULL,
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
+    )`);
+
+    // Добавляем стандартные ачивки
     const achievements = [
         ['Первый шаг', 'Выполни первую привычку', '🌱', 10],
         ['Заряженный', 'Накопи 50 баллов', '⚡', 50],
@@ -144,9 +201,63 @@ db.serialize(() => {
     });
 });
 
+// ========== ВСПОМОГАТЕЛЬНЫЕ ФУНКЦИИ ==========
+
+function checkAndUnlockAchievements(userId, callback) {
+    db.get(`SELECT total_points FROM users WHERE id = ?`, [userId], (err, user) => {
+        if (err || !user) return callback();
+        
+        db.all(`SELECT * FROM achievements WHERE threshold <= ?`, [user.total_points], (err, achievements) => {
+            if (err) return callback();
+            
+            achievements.forEach(ach => {
+                db.run(
+                    `INSERT OR IGNORE INTO user_achievements (user_id, achievement_id) VALUES (?, ?)`,
+                    [userId, ach.id]
+                );
+            });
+            
+            callback();
+        });
+    });
+}
+
+async function getUserContext(userId) {
+    return new Promise((resolve, reject) => {
+        db.get(`SELECT username, total_points, bio FROM users WHERE id = ?`, [userId], (err, user) => {
+            if (err) return reject(err);
+            
+            db.all(`SELECT name, streak, points, last_done FROM habits WHERE user_id = ?`, [userId], (err, habits) => {
+                if (err) return reject(err);
+                
+                db.all(`SELECT a.name, a.description 
+                        FROM user_achievements ua
+                        JOIN achievements a ON ua.achievement_id = a.id
+                        WHERE ua.user_id = ?`, [userId], (err, achievements) => {
+                    if (err) return reject(err);
+                    
+                    resolve({
+                        user: {
+                            username: user.username,
+                            total_points: user.total_points,
+                            bio: user.bio || 'Студент'
+                        },
+                        habits: habits.map(h => ({
+                            name: h.name,
+                            streak: h.streak,
+                            points: h.points,
+                            last_done: h.last_done
+                        })),
+                        achievements: achievements
+                    });
+                });
+            });
+        });
+    });
+}
+
 // ========== API ENDPOINTS ==========
-// (весь код API остается точно таким же, как был)
-// Регистрация
+
 app.post('/api/register', async (req, res) => {
     const { username, email, password } = req.body;
     
@@ -184,7 +295,6 @@ app.post('/api/register', async (req, res) => {
     }
 });
 
-// Вход
 app.post('/api/login', (req, res) => {
     const { email, password } = req.body;
     
@@ -209,7 +319,6 @@ app.post('/api/login', (req, res) => {
     });
 });
 
-// Middleware для проверки токена
 function authenticateToken(req, res, next) {
     const authHeader = req.headers['authorization'];
     const token = authHeader && authHeader.split(' ')[1];
@@ -223,7 +332,6 @@ function authenticateToken(req, res, next) {
     });
 }
 
-// Получить привычки пользователя
 app.get('/api/habits', authenticateToken, (req, res) => {
     db.all(
         `SELECT * FROM habits WHERE user_id = ? ORDER BY created_at DESC`,
@@ -235,7 +343,6 @@ app.get('/api/habits', authenticateToken, (req, res) => {
     );
 });
 
-// Создать привычку
 app.post('/api/habits', authenticateToken, (req, res) => {
     const { name, points } = req.body;
     
@@ -253,7 +360,6 @@ app.post('/api/habits', authenticateToken, (req, res) => {
     );
 });
 
-// Отметить выполнение привычки
 app.post('/api/habits/:id/complete', authenticateToken, (req, res) => {
     const habitId = req.params.id;
     const today = new Date().toISOString().split('T')[0];
@@ -319,7 +425,6 @@ app.post('/api/habits/:id/complete', authenticateToken, (req, res) => {
     });
 });
 
-// Удалить привычку
 app.delete('/api/habits/:id', authenticateToken, (req, res) => {
     db.run(
         `DELETE FROM habits WHERE id = ? AND user_id = ?`,
@@ -331,7 +436,6 @@ app.delete('/api/habits/:id', authenticateToken, (req, res) => {
     );
 });
 
-// Получить ачивки пользователя
 app.get('/api/achievements', authenticateToken, (req, res) => {
     db.all(
         `SELECT a.*, 
@@ -347,7 +451,6 @@ app.get('/api/achievements', authenticateToken, (req, res) => {
     );
 });
 
-// Получить случайную цитату
 app.get('/api/quote', (req, res) => {
     db.get(`SELECT * FROM quotes ORDER BY RANDOM() LIMIT 1`, (err, quote) => {
         if (err) return res.status(500).json({ error: err.message });
@@ -355,7 +458,6 @@ app.get('/api/quote', (req, res) => {
     });
 });
 
-// Обновить профиль
 app.put('/api/profile', authenticateToken, upload.single('avatar'), (req, res) => {
     const { bio, theme } = req.body;
     let avatarPath = null;
@@ -398,7 +500,6 @@ app.put('/api/profile', authenticateToken, upload.single('avatar'), (req, res) =
     });
 });
 
-// Получить данные пользователя
 app.get('/api/user', authenticateToken, (req, res) => {
     db.get(
         `SELECT id, username, email, avatar, bio, theme, total_points FROM users WHERE id = ?`,
@@ -410,27 +511,150 @@ app.get('/api/user', authenticateToken, (req, res) => {
     );
 });
 
-// Функция для проверки и разблокировки ачивок
-function checkAndUnlockAchievements(userId, callback) {
-    db.get(`SELECT total_points FROM users WHERE id = ?`, [userId], (err, user) => {
-        if (err || !user) return callback();
+// ========== GIGACHAT API (ПРЯМЫЕ ЗАПРОСЫ) ==========
+
+app.get('/api/chat/history', authenticateToken, (req, res) => {
+    db.all(
+        `SELECT role, message, created_at FROM chat_history 
+         WHERE user_id = ? 
+         ORDER BY created_at DESC LIMIT 50`,
+        [req.user.id],
+        (err, messages) => {
+            if (err) return res.status(500).json({ error: err.message });
+            res.json(messages.reverse());
+        }
+    );
+});
+
+app.delete('/api/chat/history', authenticateToken, (req, res) => {
+    db.run(
+        `DELETE FROM chat_history WHERE user_id = ?`,
+        [req.user.id],
+        function(err) {
+            if (err) return res.status(500).json({ error: err.message });
+            res.json({ success: true });
+        }
+    );
+});
+
+app.post('/api/chat', authenticateToken, async (req, res) => {
+    const { message } = req.body;
+    
+    if (!message) {
+        return res.status(400).json({ error: 'Message is required' });
+    }
+    
+    try {
+        // Сохраняем сообщение пользователя
+        db.run(
+            `INSERT INTO chat_history (user_id, role, message) VALUES (?, ?, ?)`,
+            [req.user.id, 'user', message]
+        );
         
-        db.all(`SELECT * FROM achievements WHERE threshold <= ?`, [user.total_points], (err, achievements) => {
-            if (err) return callback();
-            
-            achievements.forEach(ach => {
-                db.run(
-                    `INSERT OR IGNORE INTO user_achievements (user_id, achievement_id) VALUES (?, ?)`,
-                    [userId, ach.id]
-                );
-            });
-            
-            callback();
+        // Получаем контекст пользователя
+        const userContext = await getUserContext(req.user.id);
+        
+        // Получаем токен GigaChat
+        const token = await getGigaChatToken();
+        
+        if (!token) {
+            throw new Error('Failed to get GigaChat token');
+        }
+        
+        // Формируем промпт
+        const systemPrompt = `Ты — персональный AI-наставник для студента. 
+Имя студента: ${userContext.user.username}
+Баллы: ${userContext.user.total_points}
+О себе: ${userContext.user.bio}
+
+Его привычки:
+${userContext.habits.map(h => `- ${h.name}: серия ${h.streak} дней, +${h.points} баллов`).join('\n')}
+
+Достижения: ${userContext.achievements.map(a => a.name).join(', ') || 'пока нет'}
+
+Твоя задача: мотивировать, давать советы по продуктивности, помогать с планированием. 
+Отвечай кратко (не больше 3-4 предложений), дружелюбно, используй эмодзи. 
+Не упоминай, что ты ИИ — будь как старший товарищ.`;
+
+        // Отправляем запрос к GigaChat API
+        const response = await fetch(GIGACHAT_API_URL, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'Accept': 'application/json',
+                'Authorization': `Bearer ${token}`
+            },
+            body: JSON.stringify({
+                model: 'GigaChat',
+                messages: [
+                    { role: 'system', content: systemPrompt },
+                    { role: 'user', content: message }
+                ],
+                temperature: 0.7,
+                max_tokens: 512
+            }),
+            agent: new https.Agent({ rejectUnauthorized: false })
         });
-    });
-}
+
+        if (!response.ok) {
+            throw new Error(`GigaChat API error! status: ${response.status}`);
+        }
+
+        const data = await response.json();
+        const assistantMessage = data.choices[0]?.message?.content || 'Извини, я не смог обработать запрос. Попробуй еще раз.';
+        
+        // Сохраняем ответ ассистента
+        db.run(
+            `INSERT INTO chat_history (user_id, role, message) VALUES (?, ?, ?)`,
+            [req.user.id, 'assistant', assistantMessage]
+        );
+        
+        res.json({ 
+            reply: assistantMessage,
+            timestamp: new Date().toISOString()
+        });
+        
+    } catch (error) {
+        console.error('GigaChat error:', error);
+        
+        let errorMessage = 'Ошибка при обращении к GigaChat';
+        let statusCode = 500;
+        
+        if (error.message.includes('401')) {
+            errorMessage = 'Ошибка авторизации GigaChat. Проверьте CLIENT_ID и CLIENT_SECRET в .env файле';
+            statusCode = 401;
+        } else if (error.message.includes('429')) {
+            errorMessage = 'Превышен лимит запросов к GigaChat. Попробуйте позже';
+            statusCode = 429;
+        }
+        
+        res.status(statusCode).json({ 
+            error: errorMessage,
+            details: error.message 
+        });
+    }
+});
+
+// Тестовый эндпоинт для проверки GigaChat
+app.get('/api/test-gigachat', async (req, res) => {
+    try {
+        const token = await getGigaChatToken();
+        res.json({ 
+            status: token ? 'ok' : 'error',
+            message: token ? 'GigaChat is ready' : 'Failed to get token',
+            clientId: GIGACHAT_CLIENT_ID ? 'set' : 'missing',
+            clientSecret: GIGACHAT_CLIENT_SECRET ? 'set' : 'missing'
+        });
+    } catch (error) {
+        res.status(500).json({ 
+            status: 'error',
+            message: error.message
+        });
+    }
+});
 
 app.listen(PORT, () => {
-    console.log(`Server running on port ${PORT}`);
-    console.log(`Frontend available at /frontend/index.html`);
+    console.log(`✅ Server running on port ${PORT}`);
+    console.log(`✅ Frontend available at /frontend/index.html`);
+    console.log(`📝 Test GigaChat: http://localhost:${PORT}/api/test-gigachat`);
 });

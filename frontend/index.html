@@ -92,6 +92,10 @@
                         <i class="fas fa-trophy"></i>
                         <span>Достижения</span>
                     </button>
+                    <button class="nav-btn" data-page="chat">
+                        <i class="fas fa-robot"></i>
+                        <span>ИИ-наставник</span>
+                    </button>
                     <button class="nav-btn" data-page="profile">
                         <i class="fas fa-user"></i>
                         <span>Профиль</span>
@@ -127,7 +131,6 @@
                         </button>
                     </div>
 
-                    <!-- Форма добавления привычки (скрыта) -->
                     <div class="add-habit-form hidden" id="addHabitForm">
                         <h3>Новая привычка</h3>
                         <div class="input-group">
@@ -144,17 +147,59 @@
                         </div>
                     </div>
 
-                    <!-- Список привычек -->
-                    <div class="habits-grid" id="habitsContainer">
-                        <!-- Здесь будут динамически добавляться привычки -->
-                    </div>
+                    <div class="habits-grid" id="habitsContainer"></div>
                 </div>
 
                 <!-- Страница достижений -->
                 <div class="page" id="achievementsPage">
                     <h1>Мои достижения</h1>
-                    <div class="achievements-grid" id="achievementsContainer">
-                        <!-- Ачивки будут здесь -->
+                    <div class="achievements-grid" id="achievementsContainer"></div>
+                </div>
+
+                <!-- Страница чата -->
+                <div class="page" id="chatPage">
+                    <div class="chat-header">
+                        <h1>
+                            <i class="fas fa-robot" style="color: var(--primary);"></i> 
+                            ИИ-наставник
+                            <button class="clear-chat-btn" onclick="clearChatHistory()">
+                                <i class="fas fa-trash"></i> Очистить
+                            </button>
+                        </h1>
+                        <p>Спроси совет по продуктивности, учебе или привычкам</p>
+                    </div>
+                    
+                    <div class="chat-container" id="chatContainer">
+                        <div class="chat-messages" id="chatMessages">
+                            <div class="message assistant">
+                                <div class="message-avatar">
+                                    <i class="fas fa-robot"></i>
+                                </div>
+                                <div class="message-content">
+                                    <p>Привет! Я твой персональный ИИ-наставник. Могу помочь с планированием, дать совет по привычкам или просто поддержать. Что тебя интересует?</p>
+                                    <span class="message-time">только что</span>
+                                </div>
+                            </div>
+                        </div>
+                        
+                        <div class="chat-input-area">
+                            <textarea 
+                                id="chatInput" 
+                                placeholder="Напиши сообщение..." 
+                                rows="1"
+                                oninput="autoResize(this)"
+                            ></textarea>
+                            <button id="sendChatBtn" class="send-btn">
+                                <i class="fas fa-paper-plane"></i>
+                            </button>
+                        </div>
+                        
+                        <div class="chat-suggestions">
+                            <button class="suggestion-btn" data-suggestion="Как мне лучше планировать день?">📅 Планирование</button>
+                            <button class="suggestion-btn" data-suggestion="Как не забывать про спорт?">💪 Спорт</button>
+                            <button class="suggestion-btn" data-suggestion="Мотивируй меня!">🔥 Мотивация</button>
+                            <button class="suggestion-btn" data-suggestion="Как улучшить сон?">😴 Сон</button>
+                        </div>
                     </div>
                 </div>
 
