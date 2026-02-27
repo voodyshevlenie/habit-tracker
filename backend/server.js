@@ -11,7 +11,6 @@ const dotenv = require('dotenv');
 const fetch = require('node-fetch');
 const https = require('https');
 
-// Загружаем переменные окружения из .env файла
 dotenv.config();
 
 const app = express();
@@ -24,13 +23,10 @@ const GIGACHAT_CLIENT_SECRET = process.env.GIGACHAT_CLIENT_SECRET;
 const GIGACHAT_AUTH_URL = 'https://ngw.devices.sberbank.ru:9443/api/v2/oauth';
 const GIGACHAT_API_URL = 'https://gigachat.devices.sberbank.ru/api/v1/chat/completions';
 
-// Переменная для хранения токена GigaChat
 let gigachatToken = null;
 let tokenExpiresAt = null;
 
-// Функция для получения токена GigaChat
 async function getGigaChatToken() {
-    // Если токен еще действителен, возвращаем его
     if (gigachatToken && tokenExpiresAt && tokenExpiresAt > Date.now()) {
         return gigachatToken;
     }
@@ -47,7 +43,7 @@ async function getGigaChatToken() {
                 'RqUID': '6f0b9d1f-9b6b-4b8b-8b0b-8b0b8b0b8b0b'
             },
             body: 'scope=GIGACHAT_API_PERS',
-            agent: new https.Agent({ rejectUnauthorized: false }) // Отключаем проверку SSL для разработки
+            agent: new https.Agent({ rejectUnauthorized: false })
         });
 
         if (!response.ok) {
@@ -72,19 +68,16 @@ app.use(express.json());
 app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
 app.use('/frontend', express.static(path.join(__dirname, '../frontend')));
 
-// Редирект с корневого маршрута
 app.get('/', (req, res) => {
     res.redirect('/frontend/index.html');
 });
 
-// Rate limiting
 const limiter = rateLimit({
     windowMs: 15 * 60 * 1000,
     max: 100
 });
 app.use('/api/', limiter);
 
-// Настройка multer для загрузки фото
 const storage = multer.diskStorage({
     destination: (req, file, cb) => {
         const dir = path.join(__dirname, 'uploads');
@@ -103,8 +96,9 @@ const db = new sqlite3.Database(path.join(__dirname, 'database.sqlite'), (err) =
     else console.log('✅ Connected to SQLite database');
 });
 
-// Создание таблиц
+// Создание всех таблиц
 db.serialize(() => {
+    // Существующие таблицы
     db.run(`CREATE TABLE IF NOT EXISTS users (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         username TEXT UNIQUE NOT NULL,
@@ -114,6 +108,10 @@ db.serialize(() => {
         bio TEXT DEFAULT '',
         theme TEXT DEFAULT 'light',
         total_points INTEGER DEFAULT 0,
+        campus_coins INTEGER DEFAULT 100,
+        campus_level INTEGER DEFAULT 1,
+        last_position_x INTEGER DEFAULT 400,
+        last_position_y INTEGER DEFAULT 250,
         created_at DATETIME DEFAULT CURRENT_TIMESTAMP
     )`);
 
@@ -168,6 +166,38 @@ db.serialize(() => {
         role TEXT NOT NULL,
         message TEXT NOT NULL,
         created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
+    )`);
+
+    // 🔥 НОВЫЕ ТАБЛИЦЫ ДЛЯ КАМПУСА
+    db.run(`CREATE TABLE IF NOT EXISTS campus (
+        user_id INTEGER PRIMARY KEY,
+        buildings TEXT DEFAULT '{}',
+        decorations TEXT DEFAULT '[]',
+        last_visited DATETIME DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
+    )`);
+
+    db.run(`CREATE TABLE IF NOT EXISTS inventory (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER NOT NULL,
+        item_id TEXT NOT NULL,
+        item_type TEXT NOT NULL,
+        item_name TEXT NOT NULL,
+        item_icon TEXT NOT NULL,
+        acquired_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+        used BOOLEAN DEFAULT 0,
+        FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
+    )`);
+
+    db.run(`CREATE TABLE IF NOT EXISTS quests (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER NOT NULL,
+        quest_id TEXT NOT NULL,
+        progress INTEGER DEFAULT 0,
+        target INTEGER NOT NULL,
+        completed BOOLEAN DEFAULT 0,
+        completed_at DATETIME,
         FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
     )`);
 
@@ -256,7 +286,7 @@ async function getUserContext(userId) {
     });
 }
 
-// ========== API ENDPOINTS ==========
+// ========== СУЩЕСТВУЮЩИЕ API ЭНДПОИНТЫ ==========
 
 app.post('/api/register', async (req, res) => {
     const { username, email, password } = req.body;
@@ -278,6 +308,19 @@ app.post('/api/register', async (req, res) => {
                     }
                     return res.status(500).json({ error: err.message });
                 }
+                
+                // Создаем кампус для нового пользователя
+                const defaultBuildings = {
+                    library: { id: 'library', name: 'Библиотека', x: 200, y: 150, width: 80, height: 80, unlocked: true, color: '#8B4513', icon: '📚', habitType: 'study' },
+                    gym: { id: 'gym', name: 'Спортзал', x: 500, y: 300, width: 70, height: 70, unlocked: true, color: '#CD5C5C', icon: '💪', habitType: 'sport' },
+                    dorm: { id: 'dorm', name: 'Общага', x: 350, y: 400, width: 100, height: 70, unlocked: true, color: '#DAA520', icon: '😴', habitType: 'sleep' },
+                    lab: { id: 'lab', name: 'Лаборатория', x: 100, y: 350, width: 70, height: 70, unlocked: false, color: '#4682B4', icon: '🔬', habitType: 'achievements' }
+                };
+                
+                db.run(
+                    `INSERT INTO campus (user_id, buildings) VALUES (?, ?)`,
+                    [this.lastID, JSON.stringify(defaultBuildings)]
+                );
                 
                 const token = jwt.sign({ id: this.lastID, username }, JWT_SECRET, { expiresIn: '7d' });
                 res.json({ 
@@ -314,6 +357,8 @@ app.post('/api/login', (req, res) => {
             avatar: user.avatar,
             theme: user.theme,
             total_points: user.total_points,
+            campus_coins: user.campus_coins,
+            campus_level: user.campus_level,
             token
         });
     });
@@ -399,15 +444,19 @@ app.post('/api/habits/:id/complete', authenticateToken, (req, res) => {
                                             if (err) return res.status(500).json({ error: err.message });
                                             
                                             db.run(
-                                                `UPDATE users SET total_points = total_points + ? WHERE id = ?`,
-                                                [habit.points, req.user.id],
+                                                `UPDATE users SET total_points = total_points + ?, campus_coins = campus_coins + ? WHERE id = ?`,
+                                                [habit.points, Math.floor(habit.points / 2), req.user.id],
                                                 function(err) {
                                                     if (err) return res.status(500).json({ error: err.message });
+                                                    
+                                                    // Обновляем квесты
+                                                    updateQuests(req.user.id, habit.habitType);
                                                     
                                                     checkAndUnlockAchievements(req.user.id, () => {
                                                         res.json({ 
                                                             success: true, 
                                                             points_earned: habit.points,
+                                                            coins_earned: Math.floor(habit.points / 2),
                                                             new_streak: newStreak 
                                                         });
                                                     });
@@ -424,6 +473,15 @@ app.post('/api/habits/:id/complete', authenticateToken, (req, res) => {
         );
     });
 });
+
+// Функция обновления квестов
+function updateQuests(userId, habitType) {
+    db.run(
+        `UPDATE quests SET progress = progress + 1 
+         WHERE user_id = ? AND completed = 0`,
+        [userId]
+    );
+}
 
 app.delete('/api/habits/:id', authenticateToken, (req, res) => {
     db.run(
@@ -490,7 +548,7 @@ app.put('/api/profile', authenticateToken, upload.single('avatar'), (req, res) =
     db.run(query, params, function(err) {
         if (err) return res.status(500).json({ error: err.message });
         
-        db.get(`SELECT id, username, email, avatar, bio, theme, total_points FROM users WHERE id = ?`, 
+        db.get(`SELECT id, username, email, avatar, bio, theme, total_points, campus_coins, campus_level FROM users WHERE id = ?`, 
             [req.user.id], 
             (err, user) => {
                 if (err) return res.status(500).json({ error: err.message });
@@ -502,7 +560,7 @@ app.put('/api/profile', authenticateToken, upload.single('avatar'), (req, res) =
 
 app.get('/api/user', authenticateToken, (req, res) => {
     db.get(
-        `SELECT id, username, email, avatar, bio, theme, total_points FROM users WHERE id = ?`,
+        `SELECT id, username, email, avatar, bio, theme, total_points, campus_coins, campus_level FROM users WHERE id = ?`,
         [req.user.id],
         (err, user) => {
             if (err) return res.status(500).json({ error: err.message });
@@ -511,7 +569,7 @@ app.get('/api/user', authenticateToken, (req, res) => {
     );
 });
 
-// ========== GIGACHAT API (ПРЯМЫЕ ЗАПРОСЫ) ==========
+// ========== GIGACHAT API ==========
 
 app.get('/api/chat/history', authenticateToken, (req, res) => {
     db.all(
@@ -545,23 +603,18 @@ app.post('/api/chat', authenticateToken, async (req, res) => {
     }
     
     try {
-        // Сохраняем сообщение пользователя
         db.run(
             `INSERT INTO chat_history (user_id, role, message) VALUES (?, ?, ?)`,
             [req.user.id, 'user', message]
         );
         
-        // Получаем контекст пользователя
         const userContext = await getUserContext(req.user.id);
-        
-        // Получаем токен GigaChat
         const token = await getGigaChatToken();
         
         if (!token) {
             throw new Error('Failed to get GigaChat token');
         }
         
-        // Формируем промпт
         const systemPrompt = `Ты — персональный AI-наставник для студента. 
 Имя студента: ${userContext.user.username}
 Баллы: ${userContext.user.total_points}
@@ -576,7 +629,6 @@ ${userContext.habits.map(h => `- ${h.name}: серия ${h.streak} дней, +${
 Отвечай кратко (не больше 3-4 предложений), дружелюбно, используй эмодзи. 
 Не упоминай, что ты ИИ — будь как старший товарищ.`;
 
-        // Отправляем запрос к GigaChat API
         const response = await fetch(GIGACHAT_API_URL, {
             method: 'POST',
             headers: {
@@ -603,7 +655,6 @@ ${userContext.habits.map(h => `- ${h.name}: серия ${h.streak} дней, +${
         const data = await response.json();
         const assistantMessage = data.choices[0]?.message?.content || 'Извини, я не смог обработать запрос. Попробуй еще раз.';
         
-        // Сохраняем ответ ассистента
         db.run(
             `INSERT INTO chat_history (user_id, role, message) VALUES (?, ?, ?)`,
             [req.user.id, 'assistant', assistantMessage]
@@ -635,7 +686,6 @@ ${userContext.habits.map(h => `- ${h.name}: серия ${h.streak} дней, +${
     }
 });
 
-// Тестовый эндпоинт для проверки GigaChat
 app.get('/api/test-gigachat', async (req, res) => {
     try {
         const token = await getGigaChatToken();
@@ -651,6 +701,184 @@ app.get('/api/test-gigachat', async (req, res) => {
             message: error.message
         });
     }
+});
+
+// ========== 🔥 НОВЫЕ API ДЛЯ КАМПУСА ==========
+
+// Получить состояние кампуса
+app.get('/api/campus', authenticateToken, (req, res) => {
+    db.get(`SELECT * FROM campus WHERE user_id = ?`, [req.user.id], (err, campus) => {
+        if (err) return res.status(500).json({ error: err.message });
+        
+        if (!campus) {
+            const defaultBuildings = {
+                library: { id: 'library', name: 'Библиотека', x: 200, y: 150, width: 80, height: 80, unlocked: true, color: '#8B4513', icon: '📚', habitType: 'study' },
+                gym: { id: 'gym', name: 'Спортзал', x: 500, y: 300, width: 70, height: 70, unlocked: true, color: '#CD5C5C', icon: '💪', habitType: 'sport' },
+                dorm: { id: 'dorm', name: 'Общага', x: 350, y: 400, width: 100, height: 70, unlocked: true, color: '#DAA520', icon: '😴', habitType: 'sleep' },
+                lab: { id: 'lab', name: 'Лаборатория', x: 100, y: 350, width: 70, height: 70, unlocked: false, color: '#4682B4', icon: '🔬', habitType: 'achievements' }
+            };
+            
+            db.run(
+                `INSERT INTO campus (user_id, buildings) VALUES (?, ?)`,
+                [req.user.id, JSON.stringify(defaultBuildings)],
+                function(err) {
+                    if (err) return res.status(500).json({ error: err.message });
+                    
+                    db.get(`SELECT * FROM campus WHERE user_id = ?`, [req.user.id], (err, newCampus) => {
+                        res.json(newCampus);
+                    });
+                }
+            );
+        } else {
+            res.json(campus);
+        }
+    });
+});
+
+// Обновить позицию игрока
+app.post('/api/campus/move', authenticateToken, (req, res) => {
+    const { x, y } = req.body;
+    
+    db.run(
+        `UPDATE users SET last_position_x = ?, last_position_y = ? WHERE id = ?`,
+        [x, y, req.user.id],
+        function(err) {
+            if (err) return res.status(500).json({ error: err.message });
+            res.json({ success: true });
+        }
+    );
+});
+
+// Разблокировать здание
+app.post('/api/campus/unlock-building', authenticateToken, (req, res) => {
+    const { buildingId } = req.body;
+    
+    db.get(`SELECT buildings, campus_coins FROM users JOIN campus ON users.id = campus.user_id WHERE users.id = ?`, 
+        [req.user.id], 
+        (err, data) => {
+        if (err) return res.status(500).json({ error: err.message });
+        
+        const buildings = JSON.parse(data.buildings);
+        const building = Object.values(buildings).find(b => b.id === buildingId);
+        
+        if (!building) {
+            return res.status(404).json({ error: 'Building not found' });
+        }
+        
+        const cost = 100;
+        
+        if (data.campus_coins < cost) {
+            return res.status(400).json({ error: 'Not enough coins' });
+        }
+        
+        building.unlocked = true;
+        
+        db.serialize(() => {
+            db.run(
+                `UPDATE campus SET buildings = ? WHERE user_id = ?`,
+                [JSON.stringify(buildings), req.user.id]
+            );
+            
+            db.run(
+                `UPDATE users SET campus_coins = campus_coins - ? WHERE id = ?`,
+                [cost, req.user.id]
+            );
+            
+            res.json({ success: true, buildings });
+        });
+    });
+});
+
+// Получить инвентарь
+app.get('/api/inventory', authenticateToken, (req, res) => {
+    db.all(
+        `SELECT * FROM inventory WHERE user_id = ? AND used = 0`,
+        [req.user.id],
+        (err, items) => {
+            if (err) return res.status(500).json({ error: err.message });
+            res.json(items);
+        }
+    );
+});
+
+// Использовать предмет из инвентаря
+app.post('/api/inventory/use', authenticateToken, (req, res) => {
+    const { itemId } = req.body;
+    
+    db.run(
+        `UPDATE inventory SET used = 1 WHERE id = ? AND user_id = ?`,
+        [itemId, req.user.id],
+        function(err) {
+            if (err) return res.status(500).json({ error: err.message });
+            res.json({ success: true });
+        }
+    );
+});
+
+// Получить активные квесты
+app.get('/api/quests', authenticateToken, (req, res) => {
+    db.all(
+        `SELECT * FROM quests WHERE user_id = ? AND completed = 0`,
+        [req.user.id],
+        (err, quests) => {
+            if (err) return res.status(500).json({ error: err.message });
+            
+            // Если квестов нет, создаем стандартные
+            if (quests.length === 0) {
+                const defaultQuests = [
+                    { quest_id: 'early-bird', target: 5, name: 'Ранняя пташка' },
+                    { quest_id: 'sport-streak', target: 7, name: 'Спортивная серия' },
+                    { quest_id: 'study-master', target: 10, name: 'Мастер учебы' }
+                ];
+                
+                defaultQuests.forEach(q => {
+                    db.run(
+                        `INSERT INTO quests (user_id, quest_id, progress, target) VALUES (?, ?, 0, ?)`,
+                        [req.user.id, q.quest_id, q.target]
+                    );
+                });
+                
+                db.all(
+                    `SELECT * FROM quests WHERE user_id = ? AND completed = 0`,
+                    [req.user.id],
+                    (err, newQuests) => {
+                        res.json(newQuests);
+                    }
+                );
+            } else {
+                res.json(quests);
+            }
+        }
+    );
+});
+
+// Награда за квест
+app.post('/api/quests/complete', authenticateToken, (req, res) => {
+    const { questId } = req.body;
+    
+    db.run(
+        `UPDATE quests SET completed = 1, completed_at = CURRENT_TIMESTAMP 
+         WHERE user_id = ? AND quest_id = ?`,
+        [req.user.id, questId],
+        function(err) {
+            if (err) return res.status(500).json({ error: err.message });
+            
+            // Даем награду
+            db.run(
+                `UPDATE users SET campus_coins = campus_coins + 50 WHERE id = ?`,
+                [req.user.id]
+            );
+            
+            // Добавляем предмет в инвентарь
+            db.run(
+                `INSERT INTO inventory (user_id, item_id, item_type, item_name, item_icon) 
+                 VALUES (?, ?, 'decoration', 'Украшение', 'fa-tree')`,
+                [req.user.id, 'reward_' + Date.now()]
+            );
+            
+            res.json({ success: true, reward: { coins: 50, item: 'Украшение' } });
+        }
+    );
 });
 
 app.listen(PORT, () => {

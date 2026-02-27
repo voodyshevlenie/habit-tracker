@@ -66,7 +66,7 @@
             </div>
         </div>
 
-        <!-- Основное приложение (видно после входа) -->
+        <!-- Основное приложение -->
         <div class="main-app" id="mainApp">
             <!-- Боковое меню -->
             <div class="sidebar" id="sidebar">
@@ -91,6 +91,10 @@
                     <button class="nav-btn" data-page="achievements">
                         <i class="fas fa-trophy"></i>
                         <span>Достижения</span>
+                    </button>
+                    <button class="nav-btn" data-page="campus">
+                        <i class="fas fa-map"></i>
+                        <span>Кампус</span>
                     </button>
                     <button class="nav-btn" data-page="chat">
                         <i class="fas fa-robot"></i>
@@ -156,11 +160,53 @@
                     <div class="achievements-grid" id="achievementsContainer"></div>
                 </div>
 
+                <!-- Страница кампуса -->
+                <div class="page" id="campusPage">
+                    <div class="campus-header">
+                        <h1>
+                            <i class="fas fa-map"></i> 
+                            Виртуальный кампус
+                        </h1>
+                        <div class="campus-stats">
+                            <div class="stat-badge">
+                                <i class="fas fa-coins"></i>
+                                <span id="campusCoins">0</span>
+                            </div>
+                            <div class="stat-badge">
+                                <i class="fas fa-level-up"></i>
+                                <span id="campusLevel">1</span>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <div class="campus-container">
+                        <canvas id="campusCanvas" width="800" height="500"></canvas>
+                        
+                        <div class="campus-controls">
+                            <button id="zoomInBtn" class="control-btn"><i class="fas fa-search-plus"></i></button>
+                            <button id="zoomOutBtn" class="control-btn"><i class="fas fa-search-minus"></i></button>
+                            <button id="resetViewBtn" class="control-btn"><i class="fas fa-home"></i></button>
+                        </div>
+                    </div>
+                    
+                    <!-- Инвентарь -->
+                    <div class="inventory-panel">
+                        <h3><i class="fas fa-box"></i> Инвентарь</h3>
+                        <div class="inventory-grid" id="inventoryGrid"></div>
+                    </div>
+                    
+                    <!-- Активные квесты -->
+                    <div class="quests-panel">
+                        <h3><i class="fas fa-scroll"></i> Активные квесты</h3>
+                        <div class="quests-list" id="questsList"></div>
+                    </div>
+                </div>
+
                 <!-- Страница чата -->
                 <div class="page" id="chatPage">
                     <div class="chat-header">
                         <h1>
-                            <i class="fas fa-robot" style="color: var(--primary);"></i> 
+                            <i class="fas fa-robot"></i> 
                             ИИ-наставник
                             <button class="clear-chat-btn" onclick="clearChatHistory()">
                                 <i class="fas fa-trash"></i> Очистить
@@ -169,18 +215,8 @@
                         <p>Спроси совет по продуктивности, учебе или привычкам</p>
                     </div>
                     
-                    <div class="chat-container" id="chatContainer">
-                        <div class="chat-messages" id="chatMessages">
-                            <div class="message assistant">
-                                <div class="message-avatar">
-                                    <i class="fas fa-robot"></i>
-                                </div>
-                                <div class="message-content">
-                                    <p>Привет! Я твой персональный ИИ-наставник. Могу помочь с планированием, дать совет по привычкам или просто поддержать. Что тебя интересует?</p>
-                                    <span class="message-time">только что</span>
-                                </div>
-                            </div>
-                        </div>
+                    <div class="chat-container">
+                        <div class="chat-messages" id="chatMessages"></div>
                         
                         <div class="chat-input-area">
                             <textarea 
@@ -286,6 +322,8 @@
         <div class="notification-container" id="notificationContainer"></div>
     </div>
 
+    <script src="campus.js"></script>
     <script src="app.js"></script>
+    
 </body>
 </html>
